@@ -6,6 +6,14 @@
 Version History
 ##################
 
+.. _lsst.ts.mtdomegui-0.6.10:
+
+-------------
+0.6.10
+-------------
+
+* Used the **MotionState** and **InPosition** of subsystems from ``ts_mtdomecom``.
+
 .. _lsst.ts.mtdomegui-0.6.9:
 
 -------------

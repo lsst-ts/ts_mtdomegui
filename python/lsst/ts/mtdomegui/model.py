@@ -30,14 +30,16 @@ import typing
 
 from lsst.ts.guitool import prompt_dialog_critical
 from lsst.ts.mtdomecom import (
+    APSCS_NUM_SHUTTERS,
     BRAKES_ENGAGED_STATES,
+    LCS_NUM_LOUVERS,
+    RAD_NUM_DOORS,
     LlcName,
     LlcNameDict,
     MTDomeCom,
     ResponseCode,
     ValidSimulationMode,
     get_louvers_enabled,
-    motion_state_translations,
 )
 from lsst.ts.xml.enums import MTDome
 
@@ -455,18 +457,15 @@ class Model:
         self.reporter.report_state_azimuth_axis(state)
         self.reporter.report_fault_code_azimuth_axis(fault_code)
 
-        motion_state = self._translate_motion_state_if_necessary(status["status"])
-        if motion_state is not None:
-            in_position = motion_state in [
-                MTDome.MotionState.STOPPED,
-                MTDome.MotionState.STOPPED_BRAKED,
-                MTDome.MotionState.CRAWLING,
-                MTDome.MotionState.PARKED,
-            ]
-            self.reporter.report_motion_azimuth_axis(motion_state, in_position)
+        assert self.mtdome_com is not None
 
-            self._set_brakes_engaged_bit(motion_state, MTDome.Brake.AMCS.value)
-            self.reporter.report_state_brake_engaged(self._brakes_engaged_bitmask)
+        subsystem_state = self.mtdome_com.subsystem_states[LlcName.AMCS]
+        motion_state = subsystem_state.motion_state
+
+        self.reporter.report_motion_azimuth_axis(motion_state, subsystem_state.in_position)
+
+        self._set_brakes_engaged_bit(motion_state, MTDome.Brake.AMCS.value)
+        self.reporter.report_state_brake_engaged(self._brakes_engaged_bitmask)
 
     def _get_fault_code(
         self, status: dict[str, typing.Any], bypass_code: ResponseCode | None = None
@@ -503,31 +502,6 @@ class Model:
 
         return has_error, fault_code
 
-    def _translate_motion_state_if_necessary(self, state: str) -> MTDome.MotionState | None:
-        """Translate the motion state if necessary.
-
-        Parameters
-        ----------
-        state : `str`
-            State.
-
-        Returns
-        -------
-        `MTDome.MotionState` or None
-            Motion state. If the state is unknown, it returns None.
-        """
-
-        try:
-            return MTDome.MotionState[state]
-
-        except KeyError:
-            try:
-                return motion_state_translations[state]
-
-            except KeyError:
-                self.log.error(f"Unknown motion state: {state!r}")
-                return None
-
     def _set_brakes_engaged_bit(self, motion_state: MTDome.MotionState, index: int) -> None:
         """Set a bit on the brakes engaged bitmask.
 
@@ -559,17 +533,15 @@ class Model:
         self.reporter.report_state_elevation_axis(state)
         self.reporter.report_fault_code_elevation_axis(fault_code)
 
-        motion_state = self._translate_motion_state_if_necessary(status["status"])
-        if motion_state is not None:
-            in_position = motion_state in [
-                MTDome.MotionState.STOPPED,
-                MTDome.MotionState.STOPPED_BRAKED,
-                MTDome.MotionState.CRAWLING,
-            ]
-            self.reporter.report_motion_elevation_axis(motion_state, in_position)
+        assert self.mtdome_com is not None
 
-            self._set_brakes_engaged_bit(motion_state, MTDome.Brake.LWSCS.value)
-            self.reporter.report_state_brake_engaged(self._brakes_engaged_bitmask)
+        subsystem_state = self.mtdome_com.subsystem_states[LlcName.LWSCS]
+        motion_state = subsystem_state.motion_state
+
+        self.reporter.report_motion_elevation_axis(motion_state, subsystem_state.in_position)
+
+        self._set_brakes_engaged_bit(motion_state, MTDome.Brake.LWSCS.value)
+        self.reporter.report_state_brake_engaged(self._brakes_engaged_bitmask)
 
     def _check_errors_and_report_aperture_shutter(self, status: dict[str, typing.Any]) -> None:
         """Check the errors and report for the aperture shutter.
@@ -586,31 +558,16 @@ class Model:
         self.reporter.report_state_aperture_shutter(state)
         self.reporter.report_fault_code_aperture_shutter(fault_code)
 
-        # The number of statuses has been validated by the JSON schema. So
-        # here it is safe to loop over all statuses.
-        motion_states = list()
-        in_positions = list()
-        for index, specific_status in enumerate(status["status"]):
-            motion_state = self._translate_motion_state_if_necessary(specific_status)
+        assert self.mtdome_com is not None
 
-            if motion_state is None:
-                return
+        subsystem_state = self.mtdome_com.subsystem_states[LlcName.APSCS]
+        motion_states = subsystem_state.motion_state
 
-            motion_states.append(motion_state)
-            in_positions.append(
-                motion_state
-                in [
-                    MTDome.MotionState.STOPPED,
-                    MTDome.MotionState.STOPPED_BRAKED,
-                    MTDome.MotionState.CLOSED,
-                    MTDome.MotionState.OPEN,
-                ]
-            )
-
+        for index in range(APSCS_NUM_SHUTTERS):
             brake = MTDome.Brake.APSCS_LEFT_DOOR if (index == 0) else MTDome.Brake.APSCS_RIGHT_DOOR
-            self._set_brakes_engaged_bit(motion_state, brake.value)
+            self._set_brakes_engaged_bit(motion_states[index], brake.value)
 
-        self.reporter.report_motion_aperture_shutter(motion_states, in_positions)
+        self.reporter.report_motion_aperture_shutter(motion_states, subsystem_state.in_position)
         self.reporter.report_state_brake_engaged(self._brakes_engaged_bitmask)
 
     def _check_errors_and_report_louvers(self, status: dict[str, typing.Any]) -> None:
@@ -628,37 +585,20 @@ class Model:
         self.reporter.report_state_louvers(state)
         self.reporter.report_fault_code_louvers(fault_code)
 
-        # The number of statuses has been validated by the JSON schema. So
-        # here it is safe to loop over all statuses.
-        motion_states = list()
-        in_positions = list()
-        for index, specific_status in enumerate(status["status"]):
+        assert self.mtdome_com is not None
+
+        subsystem_state = self.mtdome_com.subsystem_states[LlcName.LCS]
+        motion_states = subsystem_state.motion_state
+
+        for index in range(LCS_NUM_LOUVERS):
             louver = MTDome.Louver(index + 1)
-            motion_state = (
-                self._translate_motion_state_if_necessary(specific_status)
-                if (louver in self.louvers_enabled)
-                else MTDome.MotionState.DISABLED
-            )
-
-            if motion_state is None:
-                return
-
-            motion_states.append(motion_state)
-            in_positions.append(
-                motion_state
-                in [
-                    MTDome.MotionState.STOPPED,
-                    MTDome.MotionState.STOPPED_BRAKED,
-                    MTDome.MotionState.CLOSED,
-                    MTDome.MotionState.OPEN,
-                    MTDome.MotionState.DISABLED,
-                ]
-            )
+            if louver not in self.louvers_enabled:
+                motion_states[index] = MTDome.MotionState.DISABLED
 
             brake = MTDome.Brake[f"LOUVER_{louver.name}"]
-            self._set_brakes_engaged_bit(motion_state, brake.value)
+            self._set_brakes_engaged_bit(motion_states[index], brake.value)
 
-        self.reporter.report_motion_louvers(motion_states, in_positions)
+        self.reporter.report_motion_louvers(motion_states, subsystem_state.in_position)
         self.reporter.report_state_brake_engaged(self._brakes_engaged_bitmask)
 
     def _check_errors_and_report_rear_access_door(self, status: dict[str, typing.Any]) -> None:
@@ -676,31 +616,16 @@ class Model:
         self.reporter.report_state_rear_access_door(state)
         self.reporter.report_fault_code_rear_access_door(fault_code)
 
-        # The number of statuses has been validated by the JSON schema. So
-        # here it is safe to loop over all statuses.
-        motion_states = list()
-        in_positions = list()
-        for index, specific_status in enumerate(status["status"]):
-            motion_state = self._translate_motion_state_if_necessary(specific_status)
+        assert self.mtdome_com is not None
 
-            if motion_state is None:
-                return
+        subsystem_state = self.mtdome_com.subsystem_states[LlcName.RAD]
+        motion_states = subsystem_state.motion_state
 
-            motion_states.append(motion_state)
-            in_positions.append(
-                motion_state
-                in [
-                    MTDome.MotionState.STOPPED,
-                    MTDome.MotionState.STOPPED_BRAKED,
-                    MTDome.MotionState.CLOSED,
-                    MTDome.MotionState.OPEN,
-                ]
-            )
-
+        for index in range(RAD_NUM_DOORS):
             brake = MTDome.Brake.RAD_LEFT_DOOR if (index == 0) else MTDome.Brake.RAD_RIGHT_DOOR
-            self._set_brakes_engaged_bit(motion_state, brake.value)
+            self._set_brakes_engaged_bit(motion_states[index], brake.value)
 
-        self.reporter.report_motion_rear_access_door(motion_states, in_positions)
+        self.reporter.report_motion_rear_access_door(motion_states, subsystem_state.in_position)
         self.reporter.report_state_brake_engaged(self._brakes_engaged_bitmask)
 
     def _check_errors_and_report_calibration_screen(self, status: dict[str, typing.Any]) -> None:
@@ -718,15 +643,12 @@ class Model:
         self.reporter.report_state_calibration_screen(state)
         self.reporter.report_fault_code_calibration_screen(fault_code)
 
-        # The number of statuses has been validated by the JSON schema. So
-        # here it is safe to loop over all statuses.
-        motion_state = self._translate_motion_state_if_necessary(status["status"])
-        if motion_state is not None:
-            in_position = motion_state in [
-                MTDome.MotionState.STOPPED,
-                MTDome.MotionState.STOPPED_BRAKED,
-            ]
-            self.reporter.report_motion_calibration_screen(motion_state, in_position)
+        assert self.mtdome_com is not None
+
+        subsystem_state = self.mtdome_com.subsystem_states[LlcName.CSCS]
+        motion_state = subsystem_state.motion_state
+
+        self.reporter.report_motion_calibration_screen(motion_state, subsystem_state.in_position)
 
         self._set_brakes_engaged_bit(motion_state, MTDome.Brake.CSCS.value)
         self.reporter.report_state_brake_engaged(self._brakes_engaged_bitmask)
