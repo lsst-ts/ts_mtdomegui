@@ -29,7 +29,8 @@ import pytest_asyncio
 from pytestqt.qtbot import QtBot
 
 from lsst.ts.guitool import get_config_dir
-from lsst.ts.mtdomecom import LCS_NUM_LOUVERS, RAD_NUM_DOORS, LlcName, ResponseCode
+from lsst.ts.mtdomecom import APSCS_NUM_SHUTTERS, LCS_NUM_LOUVERS, RAD_NUM_DOORS, LlcName, ResponseCode
+from lsst.ts.mtdomecom.mtdome_com import SubSystemState
 from lsst.ts.mtdomegui import Model
 from lsst.ts.xml.enums import MTDome
 
@@ -253,19 +254,23 @@ def test_report_configuration(model: Model) -> None:
     assert status.config_lwscs["vmax"] == math.degrees(6.0)
 
 
-def test_check_errors_and_report_azimuth(qtbot: QtBot, model: Model) -> None:
+@pytest.mark.asyncio
+async def test_check_errors_and_report_azimuth(qtbot: QtBot, model_async: Model) -> None:
     status = {
-        "messages": [{"code": 0, "description": "No Errors"}],
+        "messages": [{"code": 1, "description": "Errors"}],
         "status": "STOPPED",
     }
+    model_async.mtdome_com.subsystem_states[LlcName.AMCS] = SubSystemState(
+        in_position=True, motion_state=MTDome.MotionState.STOPPED
+    )
 
     signals = [
-        model.reporter.signals["state"].azimuth_axis,
-        model.reporter.signals["fault_code"].azimuth_axis,
-        model.reporter.signals["motion"].azimuth_axis,
+        model_async.reporter.signals["state"].azimuth_axis,
+        model_async.reporter.signals["fault_code"].azimuth_axis,
+        model_async.reporter.signals["motion"].azimuth_axis,
     ]
     with qtbot.waitSignals(signals, timeout=TIMEOUT):
-        model._check_errors_and_report_azimuth(status)
+        model_async._check_errors_and_report_azimuth(status)
 
 
 def test_get_fault_code(model: Model) -> None:
@@ -311,14 +316,6 @@ def test_get_fault_code(model: Model) -> None:
     assert fault_code == ""
 
 
-def test_translate_motion_state_if_necessary(model: Model) -> None:
-    assert model._translate_motion_state_if_necessary("STOPPED") == MTDome.MotionState.STOPPED
-
-    assert model._translate_motion_state_if_necessary("STATIONARY") == MTDome.MotionState.STOPPED_BRAKED
-
-    assert model._translate_motion_state_if_necessary("ABC") is None
-
-
 def test_set_brakes_engaged_bit(model: Model) -> None:
     model._set_brakes_engaged_bit(MTDome.MotionState.BRAKES_ENGAGED, MTDome.Brake.AMCS.value)
     assert model._brakes_engaged_bitmask == 2
@@ -335,76 +332,99 @@ def test_set_brakes_engaged_bit(model: Model) -> None:
     assert model._brakes_engaged_bitmask == 0
 
 
-def test_check_errors_and_report_elevation(qtbot: QtBot, model: Model) -> None:
+@pytest.mark.asyncio
+async def test_check_errors_and_report_elevation(qtbot: QtBot, model_async: Model) -> None:
     status = {
-        "messages": [{"code": 0, "description": "No Errors"}],
+        "messages": [{"code": 1, "description": "Errors"}],
         "status": "STOPPED",
     }
+    model_async.mtdome_com.subsystem_states[LlcName.LWSCS] = SubSystemState(
+        in_position=True, motion_state=MTDome.MotionState.STOPPED
+    )
 
     signals = [
-        model.reporter.signals["state"].elevation_axis,
-        model.reporter.signals["fault_code"].elevation_axis,
-        model.reporter.signals["motion"].elevation_axis,
+        model_async.reporter.signals["state"].elevation_axis,
+        model_async.reporter.signals["fault_code"].elevation_axis,
+        model_async.reporter.signals["motion"].elevation_axis,
     ]
     with qtbot.waitSignals(signals, timeout=TIMEOUT):
-        model._check_errors_and_report_elevation(status)
+        model_async._check_errors_and_report_elevation(status)
 
 
-def test_check_errors_and_report_aperture_shutter(qtbot: QtBot, model: Model) -> None:
+@pytest.mark.asyncio
+async def test_check_errors_and_report_aperture_shutter(qtbot: QtBot, model_async: Model) -> None:
     status = {
-        "messages": [{"code": 0, "description": "No Errors"}],
-        "status": ["STOPPED", "STOPPED"],
+        "messages": [{"code": 1, "description": "Errors"}],
+        "status": ["STOPPED"] * APSCS_NUM_SHUTTERS,
     }
+    model_async.mtdome_com.subsystem_states[LlcName.APSCS] = SubSystemState(
+        in_position=[True] * APSCS_NUM_SHUTTERS,
+        motion_state=[MTDome.MotionState.STOPPED] * APSCS_NUM_SHUTTERS,
+    )
 
     signals = [
-        model.reporter.signals["state"].aperture_shutter,
-        model.reporter.signals["fault_code"].aperture_shutter,
-        model.reporter.signals["motion"].aperture_shutter,
+        model_async.reporter.signals["state"].aperture_shutter,
+        model_async.reporter.signals["fault_code"].aperture_shutter,
+        model_async.reporter.signals["motion"].aperture_shutter,
     ]
     with qtbot.waitSignals(signals, timeout=TIMEOUT):
-        model._check_errors_and_report_aperture_shutter(status)
+        model_async._check_errors_and_report_aperture_shutter(status)
 
 
-def test_check_errors_and_report_louvers(qtbot: QtBot, model: Model) -> None:
+@pytest.mark.asyncio
+async def test_check_errors_and_report_louvers(qtbot: QtBot, model_async: Model) -> None:
     status = {
-        "messages": [{"code": 0, "description": "No Errors"}],
+        "messages": [{"code": 1, "description": "Errors"}],
         "status": ["STOPPED"] * LCS_NUM_LOUVERS,
     }
+    model_async.mtdome_com.subsystem_states[LlcName.LCS] = SubSystemState(
+        in_position=[True] * LCS_NUM_LOUVERS,
+        motion_state=[MTDome.MotionState.STOPPED] * LCS_NUM_LOUVERS,
+    )
 
     signals = [
-        model.reporter.signals["state"].louvers,
-        model.reporter.signals["fault_code"].louvers,
-        model.reporter.signals["motion"].louvers,
+        model_async.reporter.signals["state"].louvers,
+        model_async.reporter.signals["fault_code"].louvers,
+        model_async.reporter.signals["motion"].louvers,
     ]
     with qtbot.waitSignals(signals, timeout=TIMEOUT):
-        model._check_errors_and_report_louvers(status)
+        model_async._check_errors_and_report_louvers(status)
 
 
-def test_check_errors_and_report_rear_access_door(qtbot: QtBot, model: Model) -> None:
+@pytest.mark.asyncio
+async def test_check_errors_and_report_rear_access_door(qtbot: QtBot, model_async: Model) -> None:
     status = {
-        "messages": [{"code": 0, "description": "No Errors"}],
+        "messages": [{"code": 1, "description": "Errors"}],
         "status": ["STOPPED"] * RAD_NUM_DOORS,
     }
+    model_async.mtdome_com.subsystem_states[LlcName.RAD] = SubSystemState(
+        in_position=[True] * RAD_NUM_DOORS,
+        motion_state=[MTDome.MotionState.STOPPED] * RAD_NUM_DOORS,
+    )
 
     signals = [
-        model.reporter.signals["state"].rear_access_door,
-        model.reporter.signals["fault_code"].rear_access_door,
-        model.reporter.signals["motion"].rear_access_door,
+        model_async.reporter.signals["state"].rear_access_door,
+        model_async.reporter.signals["fault_code"].rear_access_door,
+        model_async.reporter.signals["motion"].rear_access_door,
     ]
     with qtbot.waitSignals(signals, timeout=TIMEOUT):
-        model._check_errors_and_report_rear_access_door(status)
+        model_async._check_errors_and_report_rear_access_door(status)
 
 
-def test_check_errors_and_report_calibration_screen(qtbot: QtBot, model: Model) -> None:
+@pytest.mark.asyncio
+async def test_check_errors_and_report_calibration_screen(qtbot: QtBot, model_async: Model) -> None:
     status = {
-        "messages": [{"code": 0, "description": "No Errors"}],
+        "messages": [{"code": 1, "description": "Errors"}],
         "status": "STOPPED",
     }
+    model_async.mtdome_com.subsystem_states[LlcName.CSCS] = SubSystemState(
+        in_position=True, motion_state=MTDome.MotionState.STOPPED
+    )
 
     signals = [
-        model.reporter.signals["state"].calibration_screen,
-        model.reporter.signals["fault_code"].calibration_screen,
-        model.reporter.signals["motion"].calibration_screen,
+        model_async.reporter.signals["state"].calibration_screen,
+        model_async.reporter.signals["fault_code"].calibration_screen,
+        model_async.reporter.signals["motion"].calibration_screen,
     ]
     with qtbot.waitSignals(signals, timeout=TIMEOUT):
-        model._check_errors_and_report_calibration_screen(status)
+        model_async._check_errors_and_report_calibration_screen(status)
