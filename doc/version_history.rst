@@ -6,6 +6,8 @@
 Version History
 ##################
 
+.. towncrier release notes start
+
 .. _lsst.ts.mtdomegui-0.6.10:
 
 -------------
