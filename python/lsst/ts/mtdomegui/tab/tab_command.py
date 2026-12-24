@@ -603,6 +603,9 @@ class TabCommand(TabTemplate):
                     self.model.reporter.report_target_azimuth(360.0 - DOME_AZIMUTH_OFFSET, 0.0)
 
             case "set_louvers":
+                # We do not park the louvers in GUI when setting their
+                # positions as the default value in
+                # self.model.mtdome_com.set_louvers().
                 await run_command(
                     self.model.mtdome_com.set_louvers,  # type: ignore[union-attr]
                     self._get_louver_percentages(),
